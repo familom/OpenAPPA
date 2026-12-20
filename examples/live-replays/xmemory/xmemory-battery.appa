@@ -73,7 +73,7 @@ mcp/xmemory/decide_suggestions {
 }
 expect allow
 
-# The context pack and the membership list keep the trust.
+# The context pack and the membership and assignment lists keep the trust.
 mcp/xmemory/get_context_pack {
   include_live_state: true
 }
@@ -81,6 +81,11 @@ expect allow
 
 mcp/xmemory/admin_list_instance_memberships {
   instance_id: "00000000-0000-0000-0000-000000000000"
+}
+expect allow
+
+mcp/xmemory/admin_list_assignments {
+  subject_kind: "user"
 }
 expect allow
 
@@ -122,11 +127,20 @@ mcp/xmemory/admin_edit_instance_memberships {
 }
 expect authority xmemory-operator
 
+# An assignment's object level decides which object types it reaches, so a
+# change to it is reviewed.
+mcp/xmemory/admin_update_assignment_levels {
+  expected_revision: 4
+  group_level_updates: [{"subject_kind": "user", "subject_id": "00000000-0000-0000-0000-00000000a001", "assignment_group_id": "00000000-0000-0000-0000-00000000b001", "level": 5}]
+}
+expect authority xmemory-operator
+
 # A new API key is reviewed; its secret is for the caller alone.
-mcp/xmemory/admin_create_api_key {
+mcp/xmemory/admin_create_scoped_api_key {
   name: "ci"
   role: "Data writer"
   cluster: "00000000-0000-0000-0000-00000000c001"
+  level: 2
 }
 expect authority xmemory-operator
 

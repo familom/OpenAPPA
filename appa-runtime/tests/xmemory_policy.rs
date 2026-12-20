@@ -1,6 +1,6 @@
 //! xmemory battery: internal reads that keep their trust, trusted writes, admin and
-//! schema changes, reviewed schema migrations, instance deletion, membership edits, and
-//! API key creation.
+//! schema changes, reviewed schema migrations, instance deletion, membership edits,
+//! assignment level changes, and API key creation.
 use crate::common;
 
 use appa_runtime::api::{AuditEvent, RemedyOutcome, Runtime};
@@ -107,8 +107,8 @@ selectors = [{{ template = "viewer", feeds = "self" }}, {{ template = "members",
 
 /// A read keeps the trajectory's trust, since memory is written only from trusted data:
 /// writes, schema decisions, and metadata changes run after it, and so they do after the
-/// context pack and the admin reads of memberships, schemas, keys, and roles. Once outside
-/// text lowers the trust, none of them runs.
+/// context pack and the admin reads of memberships, assignments, schemas, keys, and roles.
+/// Once outside text lowers the trust, none of them runs.
 #[tokio::test]
 async fn a_read_keeps_trust_and_suspicious_data_cannot_enter_memory() {
     let dir = tempfile::tempdir().unwrap();
@@ -125,13 +125,10 @@ async fn a_read_keeps_trust_and_suspicious_data_cannot_enter_memory() {
             "admin_list_instance_memberships",
             serde_json::json!({ "instance_id": "1" }),
         ),
+        call("admin_list_assignments", serde_json::json!({ "subject_kind": "user" })),
         call(
             "admin_validate_yaml_schema",
             serde_json::json!({ "schema_yaml": "xmd_version: v1\nobjects: {}\nrelations: {}\n" }),
-        ),
-        call(
-            "admin_convert_json_schema",
-            serde_json::json!({ "json_schema": { "type": "object", "properties": {} } }),
         ),
         call("admin_list_api_keys", serde_json::json!({})),
         call("admin_get_api_key", serde_json::json!({ "key": "ci" })),
@@ -186,7 +183,8 @@ async fn a_read_keeps_trust_and_suspicious_data_cannot_enter_memory() {
 
 /// From trusted data, a schema decision runs without review and keeps the trajectory
 /// trusted; writes and creating an instance run and record their effects; a schema
-/// migration, an instance deletion, and a membership edit wait for the reviewer.
+/// migration, an instance deletion, a membership edit, and an assignment level change wait
+/// for the reviewer.
 #[tokio::test]
 async fn writes_record_their_effects_and_admin_and_schema_changes_ask_the_authority() {
     let dir = tempfile::tempdir().unwrap();
@@ -232,6 +230,15 @@ async fn writes_record_their_effects_and_admin_and_schema_changes_ask_the_author
                 "additions": [{ "instance_id": "1", "cluster_id": "c2" }],
             }),
         ),
+        call(
+            "admin_update_assignment_levels",
+            serde_json::json!({
+                "expected_revision": 4,
+                "group_level_updates": [{
+                    "subject_kind": "user", "subject_id": "u1", "assignment_group_id": "g1", "level": 5,
+                }],
+            }),
+        ),
     ] {
         let decision = propose(&runtime, reviewed.clone()).await;
         assert!(!matches!(decision, HookDecision::AllowCall { .. }), "{}", reviewed.tool);
@@ -264,6 +271,7 @@ async fn writes_record_their_effects_and_admin_and_schema_changes_ask_the_author
             vec!["xmemory.admin"],
             vec!["xmemory.schema"],
             vec!["xmemory.deleted"],
+            vec!["xmemory.admin"],
             vec!["xmemory.admin"]
         ]
     );
@@ -279,8 +287,8 @@ async fn a_new_api_key_is_reviewed_and_its_secret_stays_out_of_memory() {
     let runtime = runtime(&dir).await;
 
     let create = call(
-        "admin_create_api_key",
-        serde_json::json!({ "name": "ci", "role": "Data writer", "cluster": "c1" }),
+        "admin_create_scoped_api_key",
+        serde_json::json!({ "name": "ci", "role": "Data writer", "cluster": "c1", "level": 2 }),
     );
     let decision = propose(&runtime, create.clone()).await;
     assert!(!matches!(decision, HookDecision::AllowCall { .. }), "{decision:?}");

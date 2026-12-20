@@ -1,12 +1,13 @@
 # xmemory battery
 
-Rules for the hosted [xmemory](https://xmemory.ai) MCP servers, all 41
+Rules for the hosted [xmemory](https://xmemory.ai) MCP servers, all 42
 tools: the instance server at `https://mcp.xmemory.ai` (or
 `https://mcp.xmemory.ai/instance/<id>`, 16 tools), which reads and writes
 one memory instance, and the admin server at
-`https://mcp.xmemory.ai/admin` (25 tools), which creates, describes, and
+`https://mcp.xmemory.ai/admin` (26 tools), which creates, describes, and
 deletes instances. The admin server also edits instances' cluster
-memberships, lists API keys, and creates keys for the caller. Plain TOML
+memberships, lists role assignments and API keys, changes the object
+level of assignments, and creates keys for the caller. Plain TOML
 rules, no helper process or provider credential. One namespace,
 `xmemory`, is bound to each server you run:
 
@@ -58,15 +59,17 @@ return `internal` content, and record `xmemory.schema`.
 `admin_list_instances`, `admin_list_own_instances`,
 `admin_get_instance`, `admin_get_instance_by_id`,
 `admin_get_instance_schema_by_id`, `admin_get_setup_instructions`,
-`admin_list_instance_memberships`, `admin_generate_schema`,
-`admin_enhance_schema`, `admin_validate_yaml_schema`,
-`admin_convert_json_schema`, `admin_list_api_keys`, `admin_get_api_key`,
+`admin_list_instance_memberships`, `admin_list_assignments`,
+`admin_generate_schema`, `admin_enhance_schema`,
+`admin_validate_yaml_schema`, `admin_list_api_keys`, `admin_get_api_key`,
 `admin_list_mintable_roles`. Instance names, descriptions, owner
 instructions, schemas, and key names are written by the organisation's
 members, so results keep the session's trust, restricted to `internal`.
 The key tools return names, roles, permissions, and clusters, never a
 secret; with `api_key.see_org_keys`, `admin_list_api_keys` also lists
-other people's keys.
+other people's keys. `admin_list_assignments` returns the role
+assignments of people or API keys by id, with their scopes and object
+levels.
 
 *Admin writes* — `admin_create_instance` and the four
 `admin_update_instance_metadata*` and `admin_patch_instance_metadata*`
@@ -84,9 +87,13 @@ as `internal` content, and record `xmemory.deleted`.
 *Access changes* — `admin_edit_instance_memberships` adds and removes an
 instance's cluster memberships. A cluster's role assignments cover every
 instance in it, so the change decides who can read the instance.
-`admin_create_api_key` creates a key for the caller and returns its
-secret once. Both need trusted data and the `xmemory-review` mark, and
-record `xmemory.admin`. The membership result is `internal`. The new key
+`admin_update_assignment_levels` sets the object level of existing role
+assignments. An assignment reaches the object types up to its level, so
+the change decides which records a person or an API key can reach.
+`admin_create_scoped_api_key` creates a key for the caller, with a role,
+a cluster, and an object level, and returns its secret once. All three
+need trusted data and the `xmemory-review` mark, and record
+`xmemory.admin`. The results of the first two are `internal`. The new key
 is a credential for the caller alone, so its result is `self`. After it,
 a call whose input `internal` must see does not run without an authority
 that may widen the audience. A memory write is such a call.
@@ -114,8 +121,8 @@ self = ["google-workspace:viewer"]
 ```
 
 A multi-user host that passes each session's principal resolves `self`
-without it. With neither, a call after `admin_create_api_key` that needs
-an audience's members is denied, because its readers cannot be
+without it. With neither, a call after `admin_create_scoped_api_key` that
+needs an audience's members is denied, because its readers cannot be
 established.
 
 It also permits `xmemory-review`, and data below `trusted` when a
@@ -136,13 +143,15 @@ builtin = "hitl"
 
 ## Limits
 
-xmemory keeps no per-record permissions, and no tool reports who can
-read an instance. People and API keys reach the clusters and instances
-their role assignments name. A cluster's assignments cover every instance
-in it, and no tool lists users. So every read is `internal`, the
-coarsest honest label. Map `internal` in the root
-config to the organisation's members through your organisation's
-audience sources. Per-cluster readers are not modeled.
+People and API keys reach the clusters and instances their role
+assignments name. A cluster's assignments cover every instance in it. An
+assignment's object level decides which object types it reaches. No tool
+reports the people who can read an instance or a record:
+`admin_list_assignments` returns ids, and only the assignments that the
+connection may see. So every read is `internal`, the coarsest honest
+label. Map `internal` in the root config to the organisation's members
+through your organisation's audience sources. Per-cluster and per-level
+readers are not modeled.
 
 The instance tools name no instance: the connection URL or the sign-in
 binds it. A deployment that connects several instances binds each server
@@ -163,8 +172,9 @@ gets the instance tools without the schema group
 (`update_instance_schema`, `dry_run_schema_migration`,
 `list_schema_migrations`, `get_schema_migration`, `enhance_schema`).
 Only a connection that sends an API key itself is offered
-`admin_create_api_key`, and every connection lists only the tools its
-role assignments permit. A tool the policy does not name is blocked.
+`admin_create_scoped_api_key` and `admin_update_assignment_levels`. Every
+connection lists only the tools its role assignments permit. A tool the policy
+does not name is blocked.
 
 ## Tests
 
